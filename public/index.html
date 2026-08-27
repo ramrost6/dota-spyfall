@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dota 2 Spyfall</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #1e1e1e; color: #fff; text-align: center; padding: 20px; }
+        .screen { display: none; max-width: 500px; margin: 0 auto; background: #2a2a2a; padding: 20px; border-radius: 10px; }
+        .screen.active { display: block; }
+        input, button { padding: 10px; margin: 5px; width: 80%; border-radius: 5px; border: none; font-size: 16px; }
+        button { background: #d32f2f; color: white; cursor: pointer; font-weight: bold; }
+        button:hover { background: #b71c1c; }
+        ul { list-style: none; padding: 0; }
+        li { background: #333; margin: 5px 0; padding: 10px; border-radius: 5px; }
+        .role-card { background: #444; padding: 20px; border-radius: 10px; margin: 20px 0; font-size: 24px; color: #ffeb3b; }
+    </style>
+</head>
+<body>
+
+    <!-- ЭКРАН ВХОДА -->
+    <div id="loginScreen" class="screen active">
+        <h2>Dota 2 Spyfall</h2>
+        <input type="text" id="playerName" placeholder="Твой никнейм" autocomplete="off">
+        <input type="text" id="roomCode" placeholder="Код комнаты" autocomplete="off">
+        <button onclick="joinRoom()">Войти в лобби</button>
+    </div>
+
+    <!-- ЭКРАН ЛОББИ -->
+    <div id="lobbyScreen" class="screen">
+        <h2>Комната: <span id="displayRoomId"></span></h2>
+        <h3>Игроки:</h3>
+        <ul id="playersList"></ul>
+        <button onclick="startGame()">Начать игру</button>
+    </div>
+
+    <!-- ЭКРАН ИГРЫ -->
+    <div id="gameScreen" class="screen">
+        <h2>Игра идет!</h2>
+        <div id="roleDisplay" class="role-card"></div>
+        <div id="gameActions">
+            <button onclick="endGame('Шпион сдался или угадал!')">Завершить: Шпион победил</button>
+            <button onclick="endGame('Мирные вычислили шпиона!')">Завершить: Шпиона нашли</button>
+        </div>
+    </div>
+
+    <script>
+        let ws;
+        let currentRoom = "";
+
+        function showScreen(id) {
+            document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+            document.getElementById(id).classList.add('active');
+        }
+
+        function joinRoom() {
+            const name = document.getElementById('playerName').value;
+            currentRoom = document.getElementById('roomCode').value;
+            if (!name || !currentRoom) return alert("Введите имя и код комнаты");
+
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+
+            ws.onopen = () => {
+                ws.send(JSON.stringify({ type: "JOIN", roomId: currentRoom, name: name }));
+                document.getElementById('displayRoomId').innerText = currentRoom;
+                showScreen('lobbyScreen');
+            };
+
+            ws.onmessage = (event) => {
+                const msg = JSON.parse(event.data);
+                
+                if (msg.type === "LOBBY_UPDATE") {
+                    const list = document.getElementById('playersList');
+                    list.innerHTML = "";
+                    msg.payload.forEach(player => {
+                        const li = document.createElement('li');
+                        li.innerText = player;
+                        list.appendChild(li);
+                    });
+                } 
+                else if (msg.type === "GAME_STARTED") {
+                    const roleDiv = document.getElementById('roleDisplay');
+                    if (msg.payload.role === "SPY") {
+                        roleDiv.innerHTML = "Ты ШПИОН!<br><span style='font-size:14px; color:#fff;'>Задавай вопросы, чтобы понять героя.</span>";
+                    } else {
+                        roleDiv.innerHTML = `Ты мирный.<br>Загаданный герой:<br><strong style='color:#4caf50'>${msg.payload.hero}</strong>`;
+                    }
+                    showScreen('gameScreen');
+                }
+                else if (msg.type === "GAME_ENDED") {
+                    alert(`${msg.payload.reason}\n\nШпионом был: ${msg.payload.spy}\nГерой: ${msg.payload.hero}`);
+                    showScreen('lobbyScreen');
+                }
+            };
+        }
+
+        function startGame() {
+            ws.send(JSON.stringify({ type: "START" }));
+        }
+
+        function endGame(reason) {
+            ws.send(JSON.stringify({ type: "END_GAME", payload: reason }));
+        }
+    </script>
+</body>
+</html>
